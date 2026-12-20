@@ -22,15 +22,20 @@ BriefReady analyzes raw project text on demand and classifies every finding into
 2. **Summary** — Short overview summarizing only stated project context.
 3. **Confirmed Requirements** — Explicitly stated requirements paired with exact verbatim `evidence` quotations and priority (`High`, `Medium`, `Low`).
 4. **Unclear Requirements** — Vague or conditional phrases paired with exact `evidence` quotations and a clear `whyUnclear` explanation.
-5. **Missing Decisions** — Absent scope, technical, timeline, budget, or compliance decisions with `importance` (`High`, `Medium`, `Low`) and `reason`.
-6. **Deliverables Checklist** — Concrete deliverables derived from confirmed scope, rendered with interactive local checkboxes (progress counter included; never mutates the original API response).
-7. **Client Questions** — Specific, prioritized follow-up questions explaining why each answer matters for project scope.
+5. **Missing Decisions** — Absent scope, technical, timeline, budget, or compliance decisions labeled **`Not stated in request`** (never given fabricated quotations), with `importance` (`High`, `Medium`, `Low`) and `reason`.
+6. **Deliverables Checklist** — Concrete deliverables derived from confirmed scope, rendered with interactive local checkboxes (progress counter included; never mutates the original API response) and a **Copy Checklist** button exporting live `[x]` / `[ ]` states.
+7. **Client Questions** — Specific, prioritized follow-up questions explaining why each answer matters for project scope, with a **Copy Questions** button preserving numbering, priority, and reason.
 8. **Editable Draft Brief** — Structured brief marking unresolved details as `To be confirmed`, with:
    - Live local editing (`Edited` badge and **Reset Draft** action)
-   - One-click **Copy Brief** using the browser Clipboard API with status feedback
+   - One-click **Copy Brief** using the browser Clipboard API with empty-content validation and status feedback
 
 ### Additional Capabilities
 
+- **Original Submitted Request Snapshot:** Preserves the exact text analyzed in a collapsible read-only panel beside the live results; later edits to the Workspace textarea do not silently change this snapshot.
+- **Human Review & Manual Classification Correction:** Move any item across **Confirmed**, **Unclear**, and **Missing** using inline **Move to…** controls without duplicating items or mutating the raw AI response. Corrected items show **`Edited by you`** alongside the original AI classification.
+  - Moving a genuinely **Missing** item to **Confirmed** or **Unclear** requires a user clarification note, displayed separately as **`User clarification (not from original request)`** (never shown as an original client quotation).
+  - Moving any item to **Missing** hides its quotation from the active view while retaining original AI evidence internally for restoration.
+  - **Restore AI Classifications** reverts classification edits and checklist toggles back to the original AI output without clearing your submitted request snapshot or edited draft brief.
 - **Exact Quotation / Evidence Verification:** Every `evidence` field in `confirmedRequirements` and `unclearRequirements` is checked server-side against the original request text (whitespace and typographic quotes normalized for matching). Fabricated or paraphrased quotes trigger a single controlled retry and are rejected (`502 INVALID_AI_RESPONSE`) if still invalid.
 - **Workspace Controls:** State-controlled textarea with live character counter (`0 / 5,000`), word count badge, progress bar, **Load Example**, **Clear**, and `Ctrl / Cmd + Enter` keyboard shortcut.
 - **Resilient UI States:** Clear **Idle**, **Loading** (disabled controls, spinner, status banner, duplicate-submit protection), **Success** (auto-scroll and focus to results), and **Error** (user-friendly banner, HTTP status badge, **Try Again** button) states with accessible toast notifications.
@@ -70,7 +75,7 @@ BriefReady analyzes raw project text on demand and classifies every finding into
    - `timeout_ms` timeout enforcement and `retries: { strategy: "none" }`
 5. Backend parses JSON, validates all fields/types/enums against `analysisResponseSchema`, and verifies every `evidence` quote against the original request.
 6. On malformed JSON, schema mismatch, or invalid quote, the backend performs up to one controlled retry with validation feedback. If still invalid, it responds with `502 INVALID_AI_RESPONSE` (never returning fabricated fallback results).
-7. On success, the frontend displays the **Live Analysis Result** section with interactive deliverables checkboxes, editable draft brief, and **Copy Brief** / **Reset Draft** actions.
+7. On success, the frontend displays the **Live Analysis Result** section with the read-only **Original Submitted Request** snapshot, manual **Move to…** classification review controls (plus **Restore AI Classifications**), interactive deliverables checkboxes, and **Copy Brief** / **Copy Checklist** / **Copy Questions** / **Reset Draft** actions.
 
 ---
 
@@ -235,10 +240,13 @@ BriefReady/
 │   │   │   └── Workspace.jsx
 │   │   ├── data/
 │   │   │   └── sampleData.js
-│   │   └── services/
-│   │       └── analyzeApi.js
+│   │   ├── services/
+│   │   │   └── analyzeApi.js
+│   │   └── utils/
+│   │       └── analysisReview.js
 │   └── tests/
-│       └── analyzeApi.test.js
+│       ├── analyzeApi.test.js
+│       └── analysisReview.test.js
 └── server/
     ├── .env.example
     ├── package.json
@@ -392,9 +400,10 @@ cd server; npm start
 
 ## Security and Privacy
 
+- **Provider disclosure & sensitive-data warning:** The Analysis Workspace discloses that submitted text is sent to the Google Gemini API for analysis and warns users not to paste passwords, payment details, credentials, or sensitive personal/client information.
 - **Server-side API key only:** `GEMINI_API_KEY` is never exposed to the React client, Vite config, or API responses.
 - **No request persistence:** Interactions API requests explicitly set `store: false`, and the backend has no database or request logging.
-- **Git secret protection:** `.gitignore` excludes `.env`, `.env.local`, `.env.*.local`, `node_modules/`, and `dist/`. Keep `server/.env` private and never commit it; `server/.env.example` contains an empty `GEMINI_API_KEY=`.
+- **Git secret protection:** `.gitignore` excludes `.env`, `.env.*` (preserving `!.env.example`), `node_modules/`, and `dist/`. Keep `server/.env` private and never commit it; `server/.env.example` contains an empty `GEMINI_API_KEY=`.
 - **Safe diagnostics:** Server diagnostic logs record only `{ model, appCode, upstreamStatus, upstreamCode, upstreamMessage }`. Configured API keys, `Bearer` tokens, `AIza...` / `AQ....` patterns, and `?key=` parameters are redacted, and user request text is never logged.
 - **HTTP hardening:** `x-powered-by` is disabled, CORS origins are allowlisted, JSON body size is capped, and production errors omit stack traces and internal error details.
 - **SDK retry safety:** `retries: { strategy: "none" }` is passed to `@google/genai` (`3.12.0`) to prevent an Undici `Request.clone()` crash (`TypeError: unusable`) from masking upstream `429`/`503` errors.
@@ -409,4 +418,4 @@ cd server; npm start
 - **Upstream rate limits & availability** — free-tier quotas (`429 AI_QUOTA_EXCEEDED`), temporary high demand (`503 AI_SERVICE_UNAVAILABLE`), and slow responses (`504 AI_TIMEOUT`) can affect live calls. In testing, `gemini-3.8-flash` timed out at `30,000 ms`, while `gemini-3.5-flash-lite` succeeded live when configured in `server/.env`.
 - **Strict quotation matching** — `validateEvidenceQuotations` rejects paraphrased quotes or punctuation edits (allowing only whitespace and smart-quote normalization).
 - **Static sample sections** — the Hero transformation card and Product Preview tabs display illustrative static data clearly labeled as sample content, separate from live API results.
-- **No deployment or automated browser E2E suite yet** — frontend tests cover the API client with mocked `fetch`; live visual/interactive QA is performed manually in the browser.
+- **No deployment or automated browser E2E suite yet** — frontend unit tests cover the API client (mocked `fetch`) and human-review/copy helper logic (`analysisReview.test.js`); live visual/interactive QA is performed manually in the browser.

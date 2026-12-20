@@ -4,6 +4,7 @@ import {
   Info,
   Loader2,
   RotateCw,
+  ShieldCheck,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -244,14 +245,32 @@ For example: goals, requested screens or integrations, rough timeline, budget no
             )}
           </div>
 
-          {/* API Connection Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-surface/60 px-4 py-2.5 text-xs text-slate-500 sm:px-6">
-            <span>
-              Connected to <code className="font-mono text-[11px] text-slate-700">POST /api/analyze</code> via Express backend.
-            </span>
-            <span className="font-medium text-slate-600">
-              Requests are not stored
-            </span>
+          {/* API Connection & Privacy Disclosure Footer */}
+          <div className="space-y-2 border-t border-border-subtle bg-surface/60 px-4 py-3 text-xs text-slate-500 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Connected to{" "}
+                <code className="font-mono text-[11px] text-slate-700">
+                  POST /api/analyze
+                </code>{" "}
+                — sent to Google Gemini for AI analysis.
+              </span>
+              <span className="font-medium text-slate-600">
+                Not stored by BriefReady
+              </span>
+            </div>
+            <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-500">
+              <ShieldCheck
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400"
+                aria-hidden="true"
+              />
+              <span>
+                Do not paste passwords, payment details, credentials, or
+                sensitive personal/client information. Submitted text is sent
+                with <code className="font-mono text-[10px]">store: false</code>{" "}
+                and clears when you click Clear or refresh.
+              </span>
+            </p>
           </div>
         </div>
       </div>

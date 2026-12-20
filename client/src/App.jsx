@@ -9,14 +9,26 @@ import Footer from "./components/Footer.jsx";
 import Toast from "./components/Toast.jsx";
 import { EXAMPLE_REQUEST } from "./data/sampleData.js";
 import { analyzeProjectRequest } from "./services/analyzeApi.js";
+import {
+  CLASSIFICATION_LABELS,
+  formatBriefForCopy,
+  formatChecklistForCopy,
+  formatQuestionsForCopy,
+  hydrateReviewState,
+  moveReviewItem,
+  restoreAiReviewState,
+} from "./utils/analysisReview.js";
 
 export default function App() {
   const [requestText, setRequestText] = useState("");
+  const [submittedRequest, setSubmittedRequest] = useState("");
   const [status, setStatus] = useState("idle"); // "idle" | "loading" | "success" | "error"
   const [error, setError] = useState(null);
   const [analysisResult, setAnalysisResult] = useState(null);
+  const [reviewItems, setReviewItems] = useState([]);
+  const [deliverables, setDeliverables] = useState([]);
+  const [checkedDeliverables, setCheckedDeliverables] = useState({});
   const [draftBrief, setDraftBrief] = useState("");
-  const [checkedDeliverables, setCheckedDeliverables] = useState([]);
   const [toast, setToast] = useState(null);
 
   const timerRef = useRef(null);
@@ -62,6 +74,41 @@ export default function App() {
     }
   }, [status, analysisResult]);
 
+  const copyText = useCallback(
+    async (text, { label, emptyMessage, successMessage }) => {
+      if (typeof text !== "string" || text.trim().length === 0) {
+        showToast({
+          title: `Nothing to copy`,
+          message: emptyMessage || `There is no ${label} content to copy yet.`,
+          variant: "error",
+        });
+        return false;
+      }
+
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) {
+          throw new Error("Clipboard API unavailable");
+        }
+        await navigator.clipboard.writeText(text);
+        showToast({
+          title: `${label} copied`,
+          message: successMessage || "Copied to your clipboard.",
+          variant: "success",
+        });
+        return true;
+      } catch {
+        showToast({
+          title: `Could not copy ${label.toLowerCase()}`,
+          message:
+            "Your browser blocked clipboard access. Please select and copy manually.",
+          variant: "error",
+        });
+        return false;
+      }
+    },
+    [showToast]
+  );
+
   const handleLoadExample = () => {
     if (isSubmittingRef.current) return;
     setRequestText(EXAMPLE_REQUEST);
@@ -79,10 +126,13 @@ export default function App() {
   const handleClear = () => {
     if (isSubmittingRef.current) return;
     setRequestText("");
+    setSubmittedRequest("");
     setError(null);
     setAnalysisResult(null);
+    setReviewItems([]);
+    setDeliverables([]);
+    setCheckedDeliverables({});
     setDraftBrief("");
-    setCheckedDeliverables([]);
     setStatus("idle");
   };
 
@@ -100,6 +150,7 @@ export default function App() {
     if (isSubmittingRef.current) return;
     if (requestText.trim().length === 0) return;
 
+    const requestSnapshot = requestText;
     isSubmittingRef.current = true;
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -108,13 +159,17 @@ export default function App() {
     setError(null);
 
     try {
-      const data = await analyzeProjectRequest(requestText, {
+      const data = await analyzeProjectRequest(requestSnapshot, {
         signal: controller.signal,
       });
 
+      const hydrated = hydrateReviewState(data);
       setAnalysisResult(data);
+      setSubmittedRequest(requestSnapshot);
+      setReviewItems(hydrated.reviewItems);
+      setDeliverables(hydrated.deliverables);
+      setCheckedDeliverables(hydrated.checkedDeliverables);
       setDraftBrief(data.draftBrief);
-      setCheckedDeliverables(data.deliverables.map((item) => Boolean(item.completed)));
       setStatus("success");
 
       showToast({
@@ -150,10 +205,43 @@ export default function App() {
     }
   };
 
-  const handleToggleDeliverable = (index) => {
-    setCheckedDeliverables((prev) =>
-      prev.map((checked, idx) => (idx === index ? !checked : checked))
-    );
+  const handleMoveClassification = (itemId, targetStatus, userNote = "") => {
+    const result = moveReviewItem(reviewItems, itemId, targetStatus, userNote);
+    if (!result.ok) {
+      return result;
+    }
+
+    setReviewItems(result.items);
+    const label = CLASSIFICATION_LABELS[targetStatus] || targetStatus;
+    showToast({
+      title: `Moved to ${label}`,
+      message: result.movedItem.isUserCorrected
+        ? "Marked as Edited by you. Use Restore AI Classifications to revert."
+        : "Restored to original AI classification.",
+      variant: "info",
+    });
+    return result;
+  };
+
+  const handleRestoreAiClassifications = () => {
+    if (!analysisResult) return;
+    const restored = restoreAiReviewState(analysisResult);
+    setReviewItems(restored.reviewItems);
+    setDeliverables(restored.deliverables);
+    setCheckedDeliverables(restored.checkedDeliverables);
+    showToast({
+      title: "AI classifications restored",
+      message:
+        "Original classifications and checklist states were restored. Your submitted request and edited draft brief were preserved.",
+      variant: "info",
+    });
+  };
+
+  const handleToggleDeliverable = (deliverableId) => {
+    setCheckedDeliverables((prev) => ({
+      ...prev,
+      [deliverableId]: !prev[deliverableId],
+    }));
   };
 
   const handleResetDraftBrief = () => {
@@ -166,27 +254,29 @@ export default function App() {
     });
   };
 
-  const handleCopyBrief = async () => {
-    try {
-      if (!navigator.clipboard || !navigator.clipboard.writeText) {
-        throw new Error("Clipboard API unavailable");
+  const handleCopyBrief = () =>
+    copyText(formatBriefForCopy(draftBrief), {
+      label: "Brief",
+      emptyMessage: "The draft brief is empty. Add text before copying.",
+      successMessage: "Ready to paste into Notion, Google Docs, or email.",
+    });
+
+  const handleCopyChecklist = () =>
+    copyText(formatChecklistForCopy(deliverables, checkedDeliverables), {
+      label: "Checklist",
+      emptyMessage: "There are no deliverables to copy yet.",
+      successMessage: "Copied deliverables with your current check states.",
+    });
+
+  const handleCopyQuestions = () =>
+    copyText(
+      formatQuestionsForCopy(analysisResult?.clientQuestions || []),
+      {
+        label: "Questions",
+        emptyMessage: "There are no client questions to copy yet.",
+        successMessage: "Copied numbered client questions with priority and context.",
       }
-      await navigator.clipboard.writeText(draftBrief);
-      showToast({
-        title: "Brief copied to clipboard",
-        message: "Ready to paste into Notion, Google Docs, or email.",
-        variant: "success",
-      });
-      return true;
-    } catch {
-      showToast({
-        title: "Could not copy brief",
-        message: "Your browser blocked clipboard access. Please select and copy manually.",
-        variant: "error",
-      });
-      return false;
-    }
-  };
+    );
 
   return (
     <div className="min-h-screen bg-white text-midnight">
@@ -205,12 +295,19 @@ export default function App() {
         />
         <AnalysisResults
           result={analysisResult}
+          submittedRequest={submittedRequest}
+          reviewItems={reviewItems}
+          deliverables={deliverables}
           draftBrief={draftBrief}
           checkedDeliverables={checkedDeliverables}
           onChangeDraftBrief={setDraftBrief}
           onResetDraftBrief={handleResetDraftBrief}
+          onMoveClassification={handleMoveClassification}
+          onRestoreAiClassifications={handleRestoreAiClassifications}
           onToggleDeliverable={handleToggleDeliverable}
           onCopyBrief={handleCopyBrief}
+          onCopyChecklist={handleCopyChecklist}
+          onCopyQuestions={handleCopyQuestions}
           sectionRef={resultsRef}
         />
         <Features />
