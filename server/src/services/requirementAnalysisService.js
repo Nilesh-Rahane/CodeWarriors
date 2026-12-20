@@ -193,6 +193,11 @@ function mapGeminiError(error, model = env.geminiModel) {
   return appError;
 }
 
+export function normalizeEscapedNewlines(value) {
+  if (typeof value !== "string") return value;
+  return value.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n");
+}
+
 function extractRawOutputText(interaction) {
   if (typeof interaction?.output_text === "string" && interaction.output_text.trim()) {
     return interaction.output_text.trim();
@@ -291,7 +296,10 @@ export async function analyzeProjectRequest(requestText, options = {}) {
 
     const validation = validateAndVerifyResponse(rawText, requestText);
     if (validation.ok) {
-      return validation.data;
+      return {
+        ...validation.data,
+        draftBrief: normalizeEscapedNewlines(validation.data.draftBrief),
+      };
     }
 
     lastValidationFailure = validation;

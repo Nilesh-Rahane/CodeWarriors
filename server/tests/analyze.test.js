@@ -6,7 +6,10 @@ import {
   analysisResponseSchema,
   validateEvidenceQuotations,
 } from "../src/validators/analysisSchema.js";
-import { analyzeProjectRequest } from "../src/services/requirementAnalysisService.js";
+import {
+  analyzeProjectRequest,
+  normalizeEscapedNewlines,
+} from "../src/services/requirementAnalysisService.js";
 import { AppError } from "../src/utils/AppError.js";
 
 function createMockClient(handler) {
@@ -501,5 +504,60 @@ describe("Phase 4: BriefReady Requirement Analysis", () => {
     } finally {
       console.error = originalConsoleError;
     }
+  });
+
+  // Phase 7J-A: Escaped newline normalization in draftBrief only
+  it("normalizeEscapedNewlines converts literal \\n and \\r\\n while preserving actual newlines and non-strings", () => {
+    assert.equal(normalizeEscapedNewlines("Line 1\\nLine 2\\n- Item"), "Line 1\nLine 2\n- Item");
+    assert.equal(normalizeEscapedNewlines("Line 1\\r\\nLine 2"), "Line 1\nLine 2");
+    assert.equal(normalizeEscapedNewlines("Mixed\\r\\nReal\nEscaped\\nEnd"), "Mixed\nReal\nEscaped\nEnd");
+    assert.equal(normalizeEscapedNewlines("Already\nformatted\nlines"), "Already\nformatted\nlines");
+    assert.equal(normalizeEscapedNewlines(null), null);
+    assert.equal(normalizeEscapedNewlines(undefined), undefined);
+    assert.equal(normalizeEscapedNewlines(42), 42);
+    const obj = { a: 1 };
+    assert.equal(normalizeEscapedNewlines(obj), obj);
+  });
+
+  it("normalizes escaped newlines only in draftBrief and leaves evidence and other fields untouched", async () => {
+    const raw = 'Include literal \\n marker in the docs export.';
+    const mockOutput = {
+      projectTitle: "Docs Export\\nTitle",
+      summary: "Summary with\\nliteral marker.",
+      confirmedRequirements: [
+        {
+          requirement: "Include literal marker in docs export",
+          evidence: "literal \\n marker",
+          priority: "High",
+        },
+      ],
+      unclearRequirements: [],
+      missingDecisions: [],
+      deliverables: [{ item: "Export\\nfeature", completed: false }],
+      clientQuestions: [
+        {
+          question: "Should export keep\\nmarkers?",
+          priority: "Low",
+          reason: "Clarifies formatting\\nrules.",
+        },
+      ],
+      draftBrief: "# Brief\\r\\n\\n## Scope\\n- Docs export\\n## Timeline\\nTo be confirmed",
+    };
+
+    const mockClient = createMockClient(() => ({
+      output_text: JSON.stringify(mockOutput),
+    }));
+
+    const result = await analyzeProjectRequest(raw, { client: mockClient });
+    assert.equal(
+      result.draftBrief,
+      "# Brief\n\n## Scope\n- Docs export\n## Timeline\nTo be confirmed"
+    );
+    assert.equal(result.confirmedRequirements[0].evidence, "literal \\n marker");
+    assert.equal(result.projectTitle, "Docs Export\\nTitle");
+    assert.equal(result.summary, "Summary with\\nliteral marker.");
+    assert.equal(result.deliverables[0].item, "Export\\nfeature");
+    assert.equal(result.clientQuestions[0].question, "Should export keep\\nmarkers?");
+    assert.equal(result.clientQuestions[0].reason, "Clarifies formatting\\nrules.");
   });
 });
