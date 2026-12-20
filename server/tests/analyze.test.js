@@ -10,6 +10,7 @@ import {
   analyzeProjectRequest,
   normalizeEscapedNewlines,
 } from "../src/services/requirementAnalysisService.js";
+import { parseAllowedOrigins } from "../src/config/env.js";
 import { AppError } from "../src/utils/AppError.js";
 
 function createMockClient(handler) {
@@ -559,5 +560,30 @@ describe("Phase 4: BriefReady Requirement Analysis", () => {
     assert.equal(result.deliverables[0].item, "Export\\nfeature");
     assert.equal(result.clientQuestions[0].question, "Should export keep\\nmarkers?");
     assert.equal(result.clientQuestions[0].reason, "Clarifies formatting\\nrules.");
+  });
+
+  // Phase 8B: CORS allowed-origin normalization and hardening
+  it("parseAllowedOrigins normalizes trailing slashes, handles multiple origins, and rejects invalid/wildcard values", () => {
+    assert.deepEqual(parseAllowedOrigins(undefined), ["http://localhost:5173"]);
+    assert.deepEqual(parseAllowedOrigins(""), ["http://localhost:5173"]);
+    assert.deepEqual(parseAllowedOrigins("  ,  "), ["http://localhost:5173"]);
+    assert.deepEqual(parseAllowedOrigins("https://briefready.vercel.app"), [
+      "https://briefready.vercel.app",
+    ]);
+    assert.deepEqual(parseAllowedOrigins("https://briefready.vercel.app/"), [
+      "https://briefready.vercel.app",
+    ]);
+    assert.deepEqual(
+      parseAllowedOrigins(
+        " https://briefready.vercel.app/ , http://localhost:5173 , https://briefready.vercel.app "
+      ),
+      ["https://briefready.vercel.app", "http://localhost:5173"]
+    );
+    assert.throws(() => parseAllowedOrigins("*"), /Wildcard/);
+    assert.throws(() => parseAllowedOrigins("not-a-url"), /Invalid CLIENT_URL/);
+    assert.throws(
+      () => parseAllowedOrigins("ftp://briefready.vercel.app"),
+      /Only http and https/
+    );
   });
 });

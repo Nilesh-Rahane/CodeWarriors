@@ -26,7 +26,7 @@ function parseNodeEnv(rawValue) {
   return value;
 }
 
-function parseAllowedOrigins(rawValue) {
+export function parseAllowedOrigins(rawValue) {
   const fallback = ["http://localhost:5173"];
   if (!rawValue || rawValue.trim() === "") return fallback;
 
@@ -35,7 +35,16 @@ function parseAllowedOrigins(rawValue) {
     .map((origin) => origin.trim())
     .filter(Boolean);
 
+  if (origins.length === 0) return fallback;
+
+  const normalizedOrigins = [];
   for (const origin of origins) {
+    if (origin === "*") {
+      throw new Error(
+        'Wildcard "*" is not allowed in CLIENT_URL. Specify exact http(s) origins.'
+      );
+    }
+
     let parsed;
     try {
       parsed = new URL(origin);
@@ -49,9 +58,10 @@ function parseAllowedOrigins(rawValue) {
         `Invalid CLIENT_URL protocol for "${origin}". Only http and https are allowed.`
       );
     }
+    normalizedOrigins.push(parsed.origin);
   }
 
-  return origins.length > 0 ? origins : fallback;
+  return [...new Set(normalizedOrigins)];
 }
 
 function parseBodyLimit(rawValue) {

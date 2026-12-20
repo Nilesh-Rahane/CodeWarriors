@@ -394,7 +394,53 @@ Start the backend in standard mode:
 cd server; npm start
 ```
 
-*(Deployment is not yet performed in this repository; for future hosting, set `NODE_ENV=production`, configure `CLIENT_URL` to the deployed frontend origin, and provide `GEMINI_API_KEY` strictly as a server-side secret.)*
+*(Deployment has not yet been performed; follow the Render + Vercel guide below when ready to publish.)*
+
+---
+
+## Deployment Guide (Render Backend + Vercel Frontend)
+
+BriefReady deploys as two separate services from this repository:
+
+### 1. Backend on Render
+
+| Setting | Value |
+| --- | --- |
+| **Root Directory** | `server` |
+| **Runtime** | Node.js `22.17.0` (pinned via `server/.node-version` and `engines: >=22.15.0`) |
+| **Build Command** | `npm install` |
+| **Start Command** | `npm start` *(keeps `node --use-system-ca src/server.js`)* |
+| **Health Check Path** | `/api/health` |
+
+Set these environment variables in Render:
+
+- `NODE_ENV` = `production`
+- `GEMINI_API_KEY` = your real Gemini API key *(server-side secret only)*
+- `GEMINI_MODEL` = `gemini-3.5-flash-lite`
+- `CLIENT_URL` = exact deployed Vercel origin (e.g., `https://<your-app>.vercel.app`; comma-separated for multiple origins, trailing slashes normalized automatically, wildcards rejected)
+- Optional: `GEMINI_TIMEOUT_MS` (`30000`), `JSON_BODY_LIMIT` (`100kb`), `ANALYZE_MAX_LENGTH` (`5000`)
+
+*(Render injects `PORT` automatically.)*
+
+### 2. Frontend on Vercel
+
+| Setting | Value |
+| --- | --- |
+| **Root Directory** | `client` |
+| **Framework Preset** | `Vite` |
+| **Build Command** | `npm run build` |
+| **Output Directory** | `dist` |
+
+Set this environment variable in Vercel:
+
+- `VITE_API_BASE_URL` = deployed Render backend URL (e.g., `https://<your-service>.onrender.com`; trailing slashes are stripped automatically)
+
+> **Security Warning:** `GEMINI_API_KEY` must **ONLY** be configured on the Render backend. **Never** add `GEMINI_API_KEY` (or any `VITE_GEMINI_*` variable) to Vercel.
+
+### 3. How the Two Services Connect
+
+- **Local development:** Leave `VITE_API_BASE_URL` unset. The frontend calls relative `/api/analyze`, which Vite proxies to `http://localhost:5000`.
+- **Production:** Vercel injects `VITE_API_BASE_URL`, so the frontend sends `POST ${VITE_API_BASE_URL}/api/analyze` directly to Render. Render validates the browser's `Origin` header against `CLIENT_URL` (update `CLIENT_URL` on Render once Vercel assigns your final URL and redeploy).
 
 ---
 

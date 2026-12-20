@@ -4,6 +4,7 @@ import {
   AnalysisApiError,
   MAX_REQUEST_LENGTH,
   analyzeProjectRequest,
+  resolveAnalyzeEndpoint,
 } from "../src/services/analyzeApi.js";
 
 const originalFetch = globalThis.fetch;
@@ -297,7 +298,31 @@ describe("Phase 5: analyzeApi client (mocked fetch)", () => {
     });
     await assert.rejects(
       () => analyzeProjectRequest("Build an app."),
-      (err) => err.status === 0 && err.code === "NETWORK_ERROR"
+      (err) =>
+        err.status === 0 &&
+        err.code === "NETWORK_ERROR" &&
+        !/localhost|5000/i.test(err.message)
+    );
+  });
+
+  it("resolveAnalyzeEndpoint handles configured base URL, trailing slashes, and missing fallback", () => {
+    assert.equal(resolveAnalyzeEndpoint(undefined), "/api/analyze");
+    assert.equal(resolveAnalyzeEndpoint(""), "/api/analyze");
+    assert.equal(resolveAnalyzeEndpoint("   "), "/api/analyze");
+    assert.equal(
+      resolveAnalyzeEndpoint("https://briefready.onrender.com"),
+      "https://briefready.onrender.com/api/analyze"
+    );
+    assert.equal(
+      resolveAnalyzeEndpoint("https://briefready.onrender.com/"),
+      "https://briefready.onrender.com/api/analyze"
+    );
+    assert.equal(
+      resolveAnalyzeEndpoint("  https://briefready.onrender.com///  "),
+      "https://briefready.onrender.com/api/analyze"
+    );
+    assert.ok(
+      !resolveAnalyzeEndpoint("https://briefready.onrender.com//").includes("//api/")
     );
   });
 });

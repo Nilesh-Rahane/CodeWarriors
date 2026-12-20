@@ -1,5 +1,14 @@
 export const MAX_REQUEST_LENGTH = 5000;
-const ANALYZE_ENDPOINT = "/api/analyze";
+
+export function resolveAnalyzeEndpoint(
+  baseUrl = import.meta.env?.VITE_API_BASE_URL
+) {
+  const normalized =
+    typeof baseUrl === "string" ? baseUrl.trim().replace(/\/+$/, "") : "";
+  return `${normalized}/api/analyze`;
+}
+
+const ANALYZE_ENDPOINT = resolveAnalyzeEndpoint();
 
 export class AnalysisApiError extends Error {
   constructor({ status = 0, code = "UNKNOWN_ERROR", message, retryable = true }) {
@@ -121,7 +130,7 @@ export async function analyzeProjectRequest(rawText, { signal } = {}) {
       status: 0,
       code: "NETWORK_ERROR",
       message:
-        "Could not reach the BriefReady backend server. Make sure the Express server is running on port 5000.",
+        "Could not reach the BriefReady backend service. Please try again in a moment.",
       retryable: true,
     });
   }
